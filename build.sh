@@ -6,9 +6,9 @@ WORKDIR="$(pwd)"
 
 # Validate workflow inputs before using them to select repositories and config.
 case "$KVER" in
-  6.12|5.10) ;;
+  6.12|5.10|4.9) ;;
   *)
-    echo "[ERROR] Unsupported KVER '${KVER:-<empty>}'; supported versions are 6.12 and 5.10."
+    echo "[ERROR] Unsupported KVER '${KVER:-<empty>}'; supported versions are 6.12 and 5.10 also 4.9"
     exit 2
     ;;
 esac
@@ -30,8 +30,10 @@ case "$TODO" in
 esac
 
 if [[ "$KVER" == "6.12" ]]; then
-  RELEASE="v0.2"
+  RELEASE="v0.3"
 elif [[ "$KVER" == "5.10" ]]; then
+  RELEASE="v0.2"
+elif [[ "$KVER" == "4.9" ]]; then
   RELEASE="v0.1"
 fi
 
@@ -46,6 +48,8 @@ if [[ "$KVER" == "6.12" ]]; then
   KERNEL_DEFCONFIG="exynos2100-r9sxxx_defconfig"
 elif [[ "$KVER" == "5.10" ]]; then
   KERNEL_DEFCONFIG="r9s_defconfig"
+elif [[ "$KVER" == "4.9" ]]; then
+  KERNEL_DEFCONFIG="exynos9810-crownlte_defconfig"
 fi
 
 if [[ "$KVER" == "6.12" ]]; then
@@ -54,6 +58,9 @@ if [[ "$KVER" == "6.12" ]]; then
 elif [[ "$KVER" == "5.10" ]]; then
   KERNEL_REPO="https://github.com/Flopster101/velpecula-android_kernel_samsung_r9s-5.10"
   KERNEL_BRANCH="android13-5.10-lts"
+elif [[ "$KVER" == "4.9" ]]; then
+  KERNEL_REPO="https://github.com/ExyHyperBrick/android_kernel_samsung_exynos9810"
+  KERNEL_BRANCH="lineage-24.0"
 fi
 
 DEFCONFIG_TO_MERGE=""
@@ -157,11 +164,44 @@ if ksu_included; then
     fi
   done
 
-  install_ksu 'pershoot/KernelSU-Next' 'dev-susfs'
+  # 4.9 is non-GKI: the v3 syscall-dispatcher hooks of pershoot/dev-susfs need the
+  # 4.19+ syscall ABI, so use KernelSU-Next's non-GKI ('legacy') line there.
+  # Override with KSU_REPO / KSU_BRANCH from the workflow if needed.
+  if [[ "$KVER" == "4.9" ]]; then
+    KSU_REPO="${KSU_REPO:-KernelSU-Next/KernelSU-Next}"
+    KSU_BRANCH="${KSU_BRANCH:-legacy}"
+  else
+    KSU_REPO="${KSU_REPO:-pershoot/KernelSU-Next}"
+    KSU_BRANCH="${KSU_BRANCH:-dev-susfs}"
+  fi
+  install_ksu "$KSU_REPO" "$KSU_BRANCH"
   config --enable CONFIG_KSU
 
+  # Kernel 4.9: probe which hook mode this KernelSU fork supports instead of
+  # assuming one (syscall-table hooks cannot work on 4.9). Report goes to the log.
+  if [[ "$KVER" == "4.9" ]]; then
+    KSU_HOOK_PY="$WORKDIR/py/ksu-manual-hook-4.9.py"
+    log "Kernel 4.9: probing KernelSU hook mode"
+    if ! KSU_PROBE=$(python3 "$KSU_HOOK_PY" probe "$KSRC"); then
+      error "This KernelSU has no hook mode usable on 4.9 (see [probe] report above)"
+    fi
+    KSU_MODE=$(sed -n 's/^MODE=//p' <<< "$KSU_PROBE")
+    for sym in $(sed -n 's/^ENABLE=//p' <<< "$KSU_PROBE"); do config --enable "$sym"; done
+    for sym in $(sed -n 's/^DISABLE=//p' <<< "$KSU_PROBE"); do config --disable "$sym"; done
+    log "KernelSU hook mode: $KSU_MODE"
+    if [[ "$KSU_MODE" == manual_* ]]; then
+      python3 "$KSU_HOOK_PY" apply "$KSRC"
+    fi
+  fi
+
   cd KernelSU-Next
-  patch -p1 < "$KERNEL_PATCHES/ksu/ksun-add-more-managers-support.patch"
+  # The managers patch is written against pershoot's Kbuild; skip it on forks/branches
+  # where it does not apply instead of aborting the whole build.
+  if patch -p1 --dry-run -s < "$KERNEL_PATCHES/ksu/ksun-add-more-managers-support.patch" >/dev/null 2>&1; then
+    patch -p1 < "$KERNEL_PATCHES/ksu/ksun-add-more-managers-support.patch"
+  else
+    log "ksun-add-more-managers-support.patch does not apply to $KSU_REPO@$KSU_BRANCH, skipping"
+  fi
   cd "$OLDPWD"
 fi
 

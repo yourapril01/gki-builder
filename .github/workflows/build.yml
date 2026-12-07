@@ -31,11 +31,12 @@ on:
           - "KSUS"
       KERNEL_VERSION:
         description: Which kernel version do you want to build?
-        default: "5.10"
+        default: "4.9"
         type: choice
         options:
           - "6.12"
           - "5.10"
+          - "4.9"
 
 env:
   MAN_DISABLE: true
