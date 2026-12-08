@@ -46,6 +46,12 @@ KERNEL_BRANCH="lineage-24.0"
 KERNEL_DEFCONFIG="exynos9810-crownlte_defconfig"
 
 GKI_RELEASES_REPO="https://github.com/yourapril01/RendangKernel_release"
+# susfs4ksu ref for the kernel side. Pinned: the 4.9 branch is what
+# py/susfs-4.9-fix.py and py/susfs-4.9-uid-filter.py are written against, and
+# BakaSU's driver expects the v2.3.0 sources plus the v2.4.0 UID filter
+# backport, so a silent move of the default branch must not change the build.
+SUSFS_REPO="https://github.com/wxx9248/susfs4ksu"
+SUSFS_REF="kernel-4.9-v2"
 #CLANG_URL="https://github.com/linastorvaldz/idk/releases/download/clang-r547379/clang.tgz"
 #AOSP_CLANG_VERSION="clang-r596125"
 CLANG_URL="$(curl -s https://api.github.com/repos/Neutron-Toolchains/clang-build-catalogue/releases/latest | grep "browser_download_url.*\.tar\.zst" | cut -d '"' -f 4)"
@@ -165,7 +171,7 @@ if susfs_included; then
   SUSFS_DIR="$WORKDIR/susfs"
   SUSFS_PATCHES="${SUSFS_DIR}/kernel_patches"
 
-  git clone --depth=1 -q https://github.com/wxx9248/susfs4ksu "$SUSFS_DIR"
+  git clone --depth=1 -q -b "$SUSFS_REF" "$SUSFS_REPO" "$SUSFS_DIR"
   cp -R "$SUSFS_PATCHES"/fs/* ./fs
   cp -R "$SUSFS_PATCHES"/include/* ./include
   patch -p1 --no-backup-if-mismatch < "$SUSFS_PATCHES/50_add_susfs_in_kernel-4.9.patch" || true
@@ -173,6 +179,13 @@ if susfs_included; then
   log "=== fs/stat.c (first 220 lines) ==="
   sed -n '1,220p' fs/stat.c
   error "susfs-4.9-fix.py failed"
+  }
+
+  # BakaSU's driver is written against susfs v2.4.0 and dispatches the UID
+  # filter commands, which the v2.3.0 4.9 patches above do not have.
+  log "Backporting susfs v2.4.0 UID filter commands"
+  python3 "$WORKDIR/py/susfs-4.9-uid-filter.py" "$KSRC" || {
+  error "susfs-4.9-uid-filter.py failed"
   }
 
   # anything still rejected is unexpected, so stop and show it
@@ -184,6 +197,9 @@ if susfs_included; then
   
   SUSFS_VERSION=$(grep -E '^#define SUSFS_VERSION' ./include/linux/susfs.h | cut -d' ' -f3 | sed 's/"//g')
   config --enable CONFIG_KSU_SUSFS
+  # BakaSU's driver gates its UID filter hook on this one; it depends on
+  # CONFIG_KSU_SUSFS, so it has to be enabled after it
+  config --enable CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
 else
   config --disable CONFIG_KSU_SUSFS
 fi
