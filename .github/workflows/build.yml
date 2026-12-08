@@ -1,4 +1,4 @@
-name: Build GKI
+name: Build Kernel
 
 on:
   workflow_call:
@@ -23,19 +23,17 @@ on:
           - "defconfig"
       VARIANT:
         description: kernel variants
-        default: "KSU"
+        default: "BAKASU"
         type: choice
         options:
           - "VNL"
-          - "KSU"
-          - "KSUS"
+          - "BAKASU"
       KERNEL_VERSION:
         description: Which kernel version do you want to build?
-        default: "5.10"
+        default: "4.9"
         type: choice
         options:
-          - "6.6"
-          - "5.10"
+          - "4.9"
 
 env:
   MAN_DISABLE: true

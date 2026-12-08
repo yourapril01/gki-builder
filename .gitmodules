@@ -1,0 +1,3 @@
+[submodule "kernel-patches/ker4.9"]
+	path = kernel-patches/ker4.9
+	url = https://github.com/wxx9248/susfs4ksu
