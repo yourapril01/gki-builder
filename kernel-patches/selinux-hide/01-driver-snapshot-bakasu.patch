@@ -1,0 +1,75 @@
+diff --git a/kernel/selinux/rules.c b/kernel/selinux/rules.c
+index 53da0ac..658f2a2 100644
+--- a/kernel/selinux/rules.c
++++ b/kernel/selinux/rules.c
+@@ -23,6 +23,60 @@ struct selinux_policy *backup_sepolicy;
+ #else
+ struct policydb *backup_policydb;
+ struct sidtab *backup_sidtab;
++
++#ifdef CONFIG_KSU_SUSFS
++/* ---- selinux-hide: stock policy snapshot (dump sanitization) ----
++ * Serialized once from backup_policydb (the pre-injection stock policy
++ * captured in apply_kernelsu_rules) and served to external readers by the
++ * security_read_policy hook (kernel-patches/selinux-hide/02). Mirrors the
++ * KSUN-side implementation; accessor name/signature are shared so the
++ * kernel-side hook patch is identical on both bases. */
++static void *ksu_stock_policy_blob __read_mostly;
++static size_t ksu_stock_policy_len __read_mostly;
++
++static void ksu_snapshot_stock_policy_blob(void)
++{
++	struct policy_file fp = { 0 };
++	void *buf;
++	size_t alloc_len;
++	char *end;
++
++	if (ksu_stock_policy_blob || !backup_policydb)
++		return;
++
++	/* policydb_write advances fp.data; the exact length is only known
++	 * after the write. Margin covers serialization overhead. */
++	alloc_len = backup_policydb->len + (4U << 20);
++	buf = vmalloc(alloc_len);
++	if (!buf) {
++		pr_warn("selinux-hide: stock policy snapshot alloc failed\n");
++		return;
++	}
++
++	fp.data = buf;
++	fp.len = alloc_len;
++	if (policydb_write(backup_policydb, &fp)) {
++		vfree(buf);
++		pr_warn("selinux-hide: stock policy serialize failed\n");
++		return;
++	}
++
++	end = (char *)fp.data;
++	ksu_stock_policy_blob = buf;
++	ksu_stock_policy_len = (size_t)(end - (char *)buf);
++	pr_info("selinux-hide: stock policy snapshotted (%zu bytes)\n",
++		ksu_stock_policy_len);
++}
++
++/* Non-static: referenced by the kernel-side read-policy hook
++ * (security/selinux/ss/services.c + selinuxfs.c, CONFIG_KSU_SUSFS-gated). */
++void *ksu_get_stock_policy_snapshot(size_t *len)
++{
++	if (len)
++		*len = ksu_stock_policy_len;
++	return ksu_stock_policy_blob;
++}
++#endif /* CONFIG_KSU_SUSFS */
+ #endif
+ 
+ #define ALL NULL
+@@ -234,6 +288,9 @@ retry:
+                 backup_sidtab = NULL;
+             } else {
+                 pr_info("backup sepolicy success!\n");
++#ifdef CONFIG_KSU_SUSFS
++		ksu_snapshot_stock_policy_blob();
++#endif
+             }
+         }
+     }

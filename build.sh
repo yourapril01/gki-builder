@@ -162,6 +162,16 @@ if ksu_included; then
   patch -p1 --forward < $KERNEL_PATCHES/patches/uapi-export-fscrypt.patch
 
   install_ksu 'Baka-SU/BakaSU' 'main'
+
+  # selinux-hide phase 1 (driver side): snapshot the stock policy (serialized
+  # from BakaSU's pre-injection backup_policydb) before apply_kernelsu_rules()
+  # injects the ksu domain/rules. The kernel-side reader hook (02) serves this
+  # snapshot to /sys/fs/selinux/policy readers. CONFIG_KSU_SUSFS-gated both
+  # sides (KSU_SUSFS is BakaSU's hooking-method choice on 4.9).
+  log "Applying selinux-hide driver snapshot patch (BakaSU)"
+  patch -p1 --forward -d "$KSRC/KernelSU" \
+    < "$KERNEL_PATCHES/selinux-hide/01-driver-snapshot-bakasu.patch" \
+    || error "selinux-hide 01-driver-snapshot-bakasu.patch failed"
 fi
 
 # SUSFS
@@ -187,6 +197,14 @@ if susfs_included; then
   python3 "$WORKDIR/py/susfs-4.9-uid-filter.py" "$KSRC" || {
   error "susfs-4.9-uid-filter.py failed"
   }
+
+  # selinux-hide phase 1 (kernel side): security_read_policy serves the
+  # driver's stock-policy snapshot; sel_policy_open sizes the inode to match.
+  # Identical patch to the KSUN base (same kernel tree, same accessor name);
+  # applies against pristine files (BakaSU Kbuild seds run later, at make).
+  log "Applying selinux-hide read-policy hook"
+  patch -p1 --forward < "$KERNEL_PATCHES/selinux-hide/02-read-policy-hook.patch" \
+    || error "selinux-hide 02-read-policy-hook.patch failed"
 
   # anything still rejected is unexpected, so stop and show it
   if find . -name '*.rej' | grep -q .; then
