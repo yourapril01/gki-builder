@@ -1,0 +1,11 @@
+diff --git a/include/uapi/linux/Kbuild b/include/uapi/linux/Kbuild
+--- a/include/uapi/linux/Kbuild
++++ b/include/uapi/linux/Kbuild
+@@ -135,6 +135,7 @@
+ header-y += flat.h
+ header-y += fou.h
+ header-y += fs.h
++header-y += fscrypt.h
+ header-y += fsl_hypervisor.h
+ header-y += fuse.h
+ header-y += futex.h

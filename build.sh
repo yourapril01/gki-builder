@@ -6,17 +6,17 @@ WORKDIR="$(pwd)"
 
 # Validate workflow inputs before using them to select repositories and config.
 case "$KVER" in
-  6.6|5.10) ;;
+  4.9) ;;
   *)
-    echo "[ERROR] Unsupported KVER '${KVER:-<empty>}'; supported versions are 6.6 and 5.10."
+    echo "[ERROR] Unsupported KVER '${KVER:-<empty>}'; supported kernel version 4.9 only."
     exit 2
     ;;
 esac
 
 case "$VARIANT" in
-  VNL|KSU|KSUS) ;;
+  VNL|BAKASU) ;;
   *)
-    echo "[ERROR] Unsupported VARIANT '${VARIANT:-<empty>}'; choose VNL, KSU, or KSUS."
+    echo "[ERROR] Unsupported VARIANT '${VARIANT:-<empty>}'; choose VNL or BAKASU."
     exit 2
     ;;
 esac
@@ -29,32 +29,32 @@ case "$TODO" in
     ;;
 esac
 
-if [[ "$KVER" == "6.6" ]]; then
-  RELEASE="v0.3"
-elif [[ "$KVER" == "5.10" ]]; then
-  RELEASE="v0.7"
-fi
+#Release tag
+RELEASE="v0.2"
 
-KERNEL_NAME="OtagKernel"
-USER="linastorvaldz"
-HOST="gacorprjkt"
-TIMEZONE="Asia/Makassar"
+#General conf
+KERNEL_NAME="RendangKernel"
+USER="yourapril01"
+HOST="gorenganprjkt"
+TIMEZONE="Asia/Jakarta"
 ANYKERNEL_REPO="https://github.com/linastorvaldz/AnyKernel3"
 ANYKERNEL_BRANCH="master"
-KERNEL_DEFCONFIG="gki_defconfig"
 
-if [[ "$KVER" == "6.6" ]]; then
-  KERNEL_REPO="https://github.com/linastorvaldz/kernel-android15-6.6"
-  KERNEL_BRANCH="android15-6.6-lts"
-elif [[ "$KVER" == "5.10" ]]; then
-  KERNEL_REPO="https://github.com/linastorvaldz/a12-5.10-new"
-  KERNEL_BRANCH="android12-5.10"
-fi
+#Target conf
+KERNEL_REPO="https://github.com/ExyHyperBrick/android_kernel_samsung_exynos9810"
+KERNEL_BRANCH="lineage-24.0"
+KERNEL_DEFCONFIG="exynos9810-crownlte_defconfig"
 
-CONFIG_TO_MERGE="nh.config"
-GKI_RELEASES_REPO="https://github.com/linastorvaldz/OtagKernel-releases"
+GKI_RELEASES_REPO="https://github.com/yourapril01/RendangKernel_release"
+# susfs4ksu ref for the kernel side. Pinned: the 4.9 branch is what
+# py/susfs-4.9-fix.py and py/susfs-4.9-uid-filter.py are written against, and
+# BakaSU's driver expects the v2.3.0 sources plus the v2.4.0 UID filter
+# backport, so a silent move of the default branch must not change the build.
+SUSFS_REPO="https://github.com/wxx9248/susfs4ksu"
+SUSFS_REF="kernel-4.9-v2"
 #CLANG_URL="https://github.com/linastorvaldz/idk/releases/download/clang-r547379/clang.tgz"
-CLANG_URL="https://github.com/LineageOS/android_prebuilts_clang_kernel_linux-x86_clang-r416183b/archive/refs/heads/lineage-20.0.tar.gz"
+#AOSP_CLANG_VERSION="clang-r596125"
+CLANG_URL="$(curl -s https://api.github.com/repos/Neutron-Toolchains/clang-build-catalogue/releases/latest | grep "browser_download_url.*\.tar\.zst" | cut -d '"' -f 4)"
 CLANG_BRANCH="" # if it's a github repo
 AK3_ZIP_NAME="$KERNEL_NAME-REL-KVER-VARIANT-BUILD_DATE.zip"
 OUTDIR="$WORKDIR/out"
@@ -82,9 +82,9 @@ DEFCONFIG_FILE=$(find ./arch/arm64/configs -name "$KERNEL_DEFCONFIG")
 k_lastcommit=$(git rev-parse --short HEAD)
 cd "$WORKDIR"
 
-# Set Kernel variant
+# Set Kernel zip variant 
 log "Setting Kernel variant..."
-susfs_included && VARIANT="KSU+SuSFS"
+susfs_included && VARIANT="BakaSU+SuSFS"
 
 # Replace Placeholder in zip name
 AK3_ZIP_NAME=${AK3_ZIP_NAME//KVER/$LINUX_VERSION}
@@ -150,13 +150,18 @@ if ksu_included; then
       rm -rf $KSU_PATH
     fi
   done
-
-  install_ksu 'pershoot/KernelSU-Next' 'dev-susfs'
+  
+  # BakaSU Things
+  # Without Susfs
+  #config --enable CONFIG_KSU
+  #config --enable CONFIG_KSU_MANUAL_HOOK
+  #patch -p1 --forward < $KERNEL_PATCHES/hooks/manual-hook-baka.patch
+  # Susfs Include
+  config --enable CONFIG_KALLSYMS_ALL
   config --enable CONFIG_KSU
+  patch -p1 --forward < $KERNEL_PATCHES/patches/uapi-export-fscrypt.patch
 
-  cd KernelSU-Next
-  patch -p1 < "$KERNEL_PATCHES/ksu/ksun-add-more-managers-support.patch"
-  cd "$OLDPWD"
+  install_ksu 'Baka-SU/BakaSU' 'main'
 fi
 
 # SUSFS
@@ -165,30 +170,36 @@ if susfs_included; then
   log "Applying kernel-side susfs patches"
   SUSFS_DIR="$WORKDIR/susfs"
   SUSFS_PATCHES="${SUSFS_DIR}/kernel_patches"
-  if [[ "$KVER" == "6.6" ]]; then
-    SUSFS_BRANCH=gki-android15-6.6
-  elif [[ "$KVER" == "5.10" ]]; then
-    SUSFS_BRANCH=gki-android12-5.10
-  fi
-  git clone --depth=1 -q https://gitlab.com/simonpunk/susfs4ksu -b "$SUSFS_BRANCH" "$SUSFS_DIR"
+
+  git clone --depth=1 -q -b "$SUSFS_REF" "$SUSFS_REPO" "$SUSFS_DIR"
   cp -R "$SUSFS_PATCHES"/fs/* ./fs
   cp -R "$SUSFS_PATCHES"/include/* ./include
-  patch -p1 < "$SUSFS_PATCHES/50_add_susfs_in_${SUSFS_BRANCH}.patch" || true
-  if [[ $(echo "$LINUX_VERSION_CODE" | head -c4) -eq 6630 ]]; then
-    patch -p1 < "$KERNEL_PATCHES/susfs/namespace.c_fix.patch"
-    patch -p1 < "$KERNEL_PATCHES/susfs/task_mmu.c_fix.patch"
-  elif [[ $(echo "$LINUX_VERSION_CODE" | head -c4) -eq 6658 ]]; then
-    patch -p1 < "$KERNEL_PATCHES/susfs/task_mmu.c_fix-k6.6.58.patch"
-  elif [[ $(echo "$LINUX_VERSION_CODE" | head -c2) -eq 61 ]]; then
-    patch -p1 < "$KERNEL_PATCHES/susfs/fs_proc_base.c-fix-k6.1.patch"
+  patch -p1 --no-backup-if-mismatch < "$SUSFS_PATCHES/50_add_susfs_in_kernel-4.9.patch" || true
+  python3 "$WORKDIR/py/susfs-4.9-fix.py" "$KSRC" || {
+  log "=== fs/stat.c (first 220 lines) ==="
+  sed -n '1,220p' fs/stat.c
+  error "susfs-4.9-fix.py failed"
+  }
+
+  # BakaSU's driver is written against susfs v2.4.0 and dispatches the UID
+  # filter commands, which the v2.3.0 4.9 patches above do not have.
+  log "Backporting susfs v2.4.0 UID filter commands"
+  python3 "$WORKDIR/py/susfs-4.9-uid-filter.py" "$KSRC" || {
+  error "susfs-4.9-uid-filter.py failed"
+  }
+
+  # anything still rejected is unexpected, so stop and show it
+  if find . -name '*.rej' | grep -q .; then
+  log "=== REJECTS ==="
+  find . -name '*.rej' -print -exec cat {} \;
+  error "SuSFS patch has unexpected rejects"
   fi
-  if [[ $(echo "$LINUX_VERSION_CODE" | head -c1) -eq 6 ]]; then
-    patch -p1 < "$KERNEL_PATCHES/susfs/fix-statfs-crc-mismatch-susfs.patch"
-  fi
-  pershoot_susfs 'c55d9c4edd9c49b76210ce10c2a8026415bffd93'
-  pershoot_susfs '2cdd69d819034ba3e4ba3484af5e34ea4f81c2b8'
+  
   SUSFS_VERSION=$(grep -E '^#define SUSFS_VERSION' ./include/linux/susfs.h | cut -d' ' -f3 | sed 's/"//g')
   config --enable CONFIG_KSU_SUSFS
+  # BakaSU's driver gates its UID filter hook on this one; it depends on
+  # CONFIG_KSU_SUSFS, so it has to be enabled after it
+  config --enable CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER
 else
   config --disable CONFIG_KSU_SUSFS
 fi
@@ -208,7 +219,7 @@ fi
 # Declare needed variables
 export KBUILD_BUILD_USER="$USER"
 export KBUILD_BUILD_HOST="$HOST"
-KBUILD_BUILD_TIMESTAMP=$(date)
+KBUILD_BUILD_TIMESTAMP=$(date -R)
 export KBUILD_BUILD_TIMESTAMP
 export KCFLAGS="-w"
 MAKE_ARGS=(
@@ -223,11 +234,6 @@ MAKE_ARGS=(
 
 KERNEL_IMAGE="$OUTDIR/arch/arm64/boot/Image"
 MODULE_SYMVERS="$OUTDIR/Module.symvers"
-if [[ $(echo "$LINUX_VERSION_CODE" | head -c1) -eq 6 ]]; then
-  KMI_CHECK="$WORKDIR/py/kmi-check-6.x.py"
-else
-  KMI_CHECK="$WORKDIR/py/kmi-check-5.x.py"
-fi
 
 text=$(
   cat << EOF
@@ -264,15 +270,6 @@ fi
 log "Building kernel..."
 make "${MAKE_ARGS[@]}"
 
-# Check KMI Function symbol
-if [[ $(echo "$LINUX_VERSION_CODE" | head -c1) -eq 6 ]]; then
-  $KMI_CHECK "$KSRC/android/abi_gki_aarch64.stg" "$MODULE_SYMVERS" || true
-else
-  $KMI_CHECK "$KSRC/android/abi_gki_aarch64.xml" "$MODULE_SYMVERS" || true
-fi
-
-cd "$WORKDIR"
-
 # Clone AnyKernel
 log "Cloning anykernel from $(simplify_gh_url "$ANYKERNEL_REPO")"
 git clone -q --depth=1 $ANYKERNEL_REPO -b $ANYKERNEL_BRANCH anykernel
@@ -304,30 +301,6 @@ cp "$KERNEL_IMAGE" .
 zip -r9 "$WORKDIR/$AK3_ZIP_NAME" ./*
 cd "$OLDPWD"
 
-# realtek wireless modules
-log "Extracting wireless modules..."
-wmod="$WORKDIR/modules/wireless_modules"
-wmod_zipn="WirelessModules.zip"
-mkdir -p "$wmod/lkm"
-mkdir -p "$wmod/system/etc/firmware/rtw88"
-
-cd "$wmod"
-
-if [ -d "$OUTDIR/drivers/net/wireless/realtek/rtw88" ]; then
-  for mod in rfkill cfg80211 mac80211; do
-    find $OUTDIR/ -iname "$mod*.ko" -exec cp {} $wmod/lkm/ \; 2> /dev/null || true
-  done
-
-  find $OUTDIR/drivers/net/wireless/realtek/rtw88 -name "*.ko" -exec cp {} $wmod/lkm/ \;
-
-  cp $KSRC/drivers/net/wireless/realtek/rtw88/firmware/* "$wmod/system/etc/firmware/rtw88"
-  ls -la $wmod/lkm/
-  ls -la $wmod/system/etc/firmware/rtw88
-  zip -r9 "$WORKDIR/$wmod_zipn" ./*
-fi
-
-cd "$WORKDIR"
-
 if [[ $STATUS != "BETA" ]]; then
   echo "BASE_NAME=$KERNEL_NAME-$VARIANT" >> "$GITHUB_ENV"
   mkdir -p "$WORKDIR/artifacts"
@@ -337,7 +310,7 @@ fi
 if [[ $LAST_BUILD == "true" ]] && [[ $STATUS != "BETA" ]]; then
   (
     echo "LINUX_VERSION=$LINUX_VERSION"
-    echo "SUSFS_VERSION=$(curl -s https://gitlab.com/simonpunk/susfs4ksu/raw/gki-android15-6.6/kernel_patches/include/linux/susfs.h | grep -E '^#define SUSFS_VERSION' | cut -d' ' -f3 | sed 's/"//g')"
+    echo "SUSFS_VERSION=$(curl -s https://github.com/wxx9248/susfs4ksu/blob/kernel-4.9-v2/kernel_patches/include/linux/susfs.h | grep -E '^#define SUSFS_VERSION' | cut -d' ' -f3 | sed 's/"//g')"
     echo "KERNEL_NAME=$KERNEL_NAME"
     echo "RELEASE_REPO=$(simplify_gh_url "$GKI_RELEASES_REPO")"
     echo "RELEASE=$RELEASE"
@@ -347,7 +320,6 @@ fi
 
 if [[ $STATUS == "BETA" ]]; then
   upload_file "$WORKDIR/$AK3_ZIP_NAME" "$text"
-  upload_file "$WORKDIR/$wmod_zipn" "Realtek Wireless Modules for Nethunter."
   upload_file "$WORKDIR/build.log"
 else
   send_msg "✅ Build Succeeded for $VARIANT variant."
