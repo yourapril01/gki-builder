@@ -62,7 +62,7 @@ ksu_included() {
 # susfs_included() function
 # Type: bool
 susfs_included() {
-  [[ "$VARIANT" == "KSUS" ]]
+  [[ "$VARIANT" == "BAKASU" || "$VARIANT" == "BakaSU+SuSFS" ]]
   return $?
 }
 

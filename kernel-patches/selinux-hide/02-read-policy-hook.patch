@@ -1,0 +1,56 @@
+diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
+index c832f5ac..520ccdc4 100644
+--- a/security/selinux/ss/services.c
++++ b/security/selinux/ss/services.c
+@@ -3478,6 +3478,23 @@ int security_read_policy(void **data, size_t *len)
+ 	if (!ss_initialized)
+ 		return -EINVAL;
+ 
++#ifdef CONFIG_KSU_SUSFS
++	{
++		extern void *ksu_get_stock_policy_snapshot(size_t *len);
++		size_t ksu_slen = 0;
++		void *ksu_sblob = ksu_get_stock_policy_snapshot(&ksu_slen);
++
++		if (ksu_sblob && ksu_slen) {
++			*data = vmalloc_user(ksu_slen);
++			if (!*data)
++				return -ENOMEM;
++			memcpy(*data, ksu_sblob, ksu_slen);
++			*len = ksu_slen;
++			return 0;
++		}
++	}
++#endif
++
+ 	*len = security_policydb_len();
+ 
+ 	*data = vmalloc_user(*len);
+--- a/security/selinux/selinuxfs.c
++++ b/security/selinux/selinuxfs.c
+@@ -398,10 +398,21 @@
+ 	if (!plm)
+ 		goto err;
+ 
+-	if (i_size_read(inode) != security_policydb_len()) {
+-		inode_lock(inode);
+-		i_size_write(inode, security_policydb_len());
+-		inode_unlock(inode);
++	{
++		size_t ksu_plen = security_policydb_len();
++#ifdef CONFIG_KSU_SUSFS
++		extern void *ksu_get_stock_policy_snapshot(size_t *len);
++		size_t ksu_slen = 0;
++		void *ksu_sblob = ksu_get_stock_policy_snapshot(&ksu_slen);
++
++		if (ksu_sblob && ksu_slen)
++			ksu_plen = ksu_slen;
++#endif
++		if (i_size_read(inode) != (loff_t)ksu_plen) {
++			inode_lock(inode);
++			i_size_write(inode, ksu_plen);
++			inode_unlock(inode);
++		}
+ 	}
+ 
+ 	rc = security_read_policy(&plm->data, &plm->len);
