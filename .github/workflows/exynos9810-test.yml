@@ -9,13 +9,13 @@ on:
       kernel_ref:
         description: Kernel branch, tag, or commit to test
         required: true
-        default: test/exynos9810-phase5-usi-i2c-remote
+        default: test/exynos9810-phase6-tmu-remote
         type: string
 
 # Bump this together with the workflow commit; it is what gets tested on push
 # events, where inputs.kernel_ref is empty.
 env:
-  KERNEL_REF_DEFAULT: test/exynos9810-phase5-usi-i2c-remote
+  KERNEL_REF_DEFAULT: test/exynos9810-phase6-tmu-remote
 
 permissions:
   contents: read
@@ -92,6 +92,8 @@ jobs:
             echo "missing exynos-usi.o - USI driver was not built"; exit 1; }
           test -f out/drivers/i2c/busses/i2c-exynos5.o || {
             echo "missing i2c-exynos5.o - HSI2C driver was not built"; exit 1; }
+          test -f out/drivers/thermal/samsung/exynos_tmu.o || {
+            echo "missing exynos_tmu.o - TMU driver was not built"; exit 1; }
 
       - name: Validate crownlte device tree
         working-directory: kernel
