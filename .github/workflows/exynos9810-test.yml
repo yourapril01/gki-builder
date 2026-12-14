@@ -103,3 +103,70 @@ jobs:
             dt-validate.log
             kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb
           if-no-files-found: warn
+
+  full-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v4
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: yourapril01/rendang_exynos2100_kernel
+          ref: ${{ inputs.kernel_ref || env.KERNEL_REF_DEFAULT }}
+          path: kernel
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Show tested kernel commit
+        working-directory: kernel
+        run: |
+          git log -1 --format='kernel commit: %H%nsubject: %s%ndate: %ci'
+          git rev-parse --abbrev-ref HEAD || true
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev \
+            device-tree-compiler clang lld llvm
+
+      - name: Configure kernel
+        working-directory: kernel
+        run: |
+          make O=out ARCH=arm64 LLVM=1 defconfig
+          scripts/config --file out/.config \
+            --enable ARCH_EXYNOS \
+            --enable PINCTRL_EXYNOS9810 \
+            --enable PINCTRL_EXYNOS_ARM64 \
+            --enable I2C \
+            --enable I2C_S3C2410 \
+            --enable SPI \
+            --enable SPI_S3C64XX \
+            --enable THERMAL \
+            --enable THERMAL_OF \
+            --enable SAMSUNG_TMU
+          make O=out ARCH=arm64 LLVM=1 olddefconfig
+
+      - name: Build full kernel image and device trees
+        working-directory: kernel
+        run: |
+          set -o pipefail
+          make O=out ARCH=arm64 LLVM=1 -j"$(nproc)" \
+            Image dtbs modules \
+            2>&1 | tee ../full-build.log
+          test -f out/arch/arm64/boot/Image || {
+            echo "missing arch/arm64/boot/Image - full kernel build failed"; exit 1; }
+          test -f out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb || {
+            echo "missing crownlte dtb"; exit 1; }
+
+      - name: Upload full build log and image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exynos9810-full-${{ github.run_number }}
+          path: |
+            full-build.log
+            kernel/out/arch/arm64/boot/Image
+            kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb
+          if-no-files-found: warn
