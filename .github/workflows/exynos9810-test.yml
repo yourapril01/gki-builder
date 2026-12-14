@@ -9,13 +9,13 @@ on:
       kernel_ref:
         description: Kernel branch, tag, or commit to test
         required: true
-        default: test/exynos9810-phase4-mct-remote
+        default: test/exynos9810-phase5-usi-i2c-remote
         type: string
 
 # Bump this together with the workflow commit; it is what gets tested on push
 # events, where inputs.kernel_ref is empty.
 env:
-  KERNEL_REF_DEFAULT: test/exynos9810-phase4-mct-remote
+  KERNEL_REF_DEFAULT: test/exynos9810-phase5-usi-i2c-remote
 
 permissions:
   contents: read
@@ -60,7 +60,9 @@ jobs:
             --enable PINCTRL_EXYNOS9810 \
             --enable PINCTRL_EXYNOS_ARM64 \
             --enable I2C \
+            --enable I2C_EXYNOS5 \
             --enable I2C_S3C2410 \
+            --enable EXYNOS_USI \
             --enable SPI \
             --enable SPI_S3C64XX \
             --enable THERMAL \
@@ -86,6 +88,10 @@ jobs:
             echo "missing clk-exynos9810.o - clock driver was not built"; exit 1; }
           test -f out/drivers/clocksource/exynos_mct.o || {
             echo "missing exynos_mct.o - MCT timer was not built"; exit 1; }
+          test -f out/drivers/soc/samsung/exynos-usi.o || {
+            echo "missing exynos-usi.o - USI driver was not built"; exit 1; }
+          test -f out/drivers/i2c/busses/i2c-exynos5.o || {
+            echo "missing i2c-exynos5.o - HSI2C driver was not built"; exit 1; }
 
       - name: Validate crownlte device tree
         working-directory: kernel
@@ -143,7 +149,9 @@ jobs:
             --enable PINCTRL_EXYNOS9810 \
             --enable PINCTRL_EXYNOS_ARM64 \
             --enable I2C \
+            --enable I2C_EXYNOS5 \
             --enable I2C_S3C2410 \
+            --enable EXYNOS_USI \
             --enable SPI \
             --enable SPI_S3C64XX \
             --enable THERMAL \
