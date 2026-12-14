@@ -27,7 +27,6 @@ jobs:
         with:
           repository: yourapril01/rendang_exynos2100_kernel
           ref: ${{ inputs.kernel_ref }}
-          token: ${{ secrets.GH_TOKEN }}
           path: kernel
           submodules: recursive
           fetch-depth: 1
