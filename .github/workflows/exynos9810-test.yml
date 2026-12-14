@@ -35,7 +35,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison flex libssl-dev libelf-dev \
-            device-tree-compiler python3-pip python3-venv
+            device-tree-compiler python3-pip python3-venv clang lld llvm
           python3 -m venv "$RUNNER_TEMP/dtschema-venv"
           "$RUNNER_TEMP/dtschema-venv/bin/pip" install dtschema
           echo "$RUNNER_TEMP/dtschema-venv/bin" >> "$GITHUB_PATH"
