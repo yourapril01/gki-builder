@@ -35,8 +35,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison flex libssl-dev libelf-dev \
-            device-tree-compiler python3-pip python3-venv python3-dtschema
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+            device-tree-compiler python3-pip python3-venv
+          python3 -m venv "$RUNNER_TEMP/dtschema-venv"
+          "$RUNNER_TEMP/dtschema-venv/bin/pip" install dtschema
+          echo "$RUNNER_TEMP/dtschema-venv/bin" >> "$GITHUB_PATH"
 
       - name: Configure kernel
         working-directory: kernel
