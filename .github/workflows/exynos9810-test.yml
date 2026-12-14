@@ -9,13 +9,13 @@ on:
       kernel_ref:
         description: Kernel branch, tag, or commit to test
         required: true
-        default: test/exynos9810-phase3b-remote
+        default: test/exynos9810-phase4-mct-remote
         type: string
 
 # Bump this together with the workflow commit; it is what gets tested on push
 # events, where inputs.kernel_ref is empty.
 env:
-  KERNEL_REF_DEFAULT: test/exynos9810-phase3b-remote
+  KERNEL_REF_DEFAULT: test/exynos9810-phase4-mct-remote
 
 permissions:
   contents: read
@@ -74,6 +74,7 @@ jobs:
           set -o pipefail
           make O=out ARCH=arm64 LLVM=1 -j"$(nproc)" \
             drivers/clk/samsung/ \
+            drivers/clocksource/ \
             drivers/soc/samsung/ \
             drivers/tty/serial/ \
             drivers/i2c/ \
@@ -83,6 +84,8 @@ jobs:
             2>&1 | tee ../targeted-build.log
           test -f out/drivers/clk/samsung/clk-exynos9810.o || {
             echo "missing clk-exynos9810.o - clock driver was not built"; exit 1; }
+          test -f out/drivers/clocksource/exynos_mct.o || {
+            echo "missing exynos_mct.o - MCT timer was not built"; exit 1; }
 
       - name: Validate crownlte device tree
         working-directory: kernel
