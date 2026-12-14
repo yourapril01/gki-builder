@@ -1,0 +1,74 @@
+name: Exynos9810 targeted test
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_ref:
+        description: Kernel branch, tag, or commit to test
+        required: true
+        default: test/exynos9810-phase3a-remote
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  targeted-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout builder
+        uses: actions/checkout@v4
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: yourapril01/rendang_exynos2100_kernel
+          ref: ${{ inputs.kernel_ref }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: kernel
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install build and schema dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libelf-dev \
+            device-tree-compiler python3-pip python3-venv python3-dtschema
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Configure kernel
+        working-directory: kernel
+        run: |
+          make O=out ARCH=arm64 LLVM=1 defconfig
+          scripts/config --file out/.config \
+            --enable ARCH_EXYNOS \
+            --enable PINCTRL_EXYNOS9810 \
+            --enable PINCTRL_EXYNOS_ARM64
+          make O=out ARCH=arm64 LLVM=1 olddefconfig
+
+      - name: Build targeted drivers and device trees
+        working-directory: kernel
+        run: |
+          set -o pipefail
+          make O=out ARCH=arm64 LLVM=1 -j"$(nproc)" \
+            drivers/soc/samsung/ drivers/tty/serial/ dtbs \
+            2>&1 | tee ../targeted-build.log
+
+      - name: Validate crownlte device tree
+        working-directory: kernel
+        run: |
+          set -o pipefail
+          dt-validate -s Documentation/devicetree/bindings \
+            out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb \
+            2>&1 | tee ../dt-validate.log
+
+      - name: Upload test logs and DTB
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exynos9810-test-${{ github.run_number }}
+          path: |
+            targeted-build.log
+            dt-validate.log
+            kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb
+          if-no-files-found: warn
