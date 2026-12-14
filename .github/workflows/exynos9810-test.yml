@@ -1,6 +1,9 @@
 name: Exynos9810 targeted test
 
 on:
+  push:
+    branches:
+      - test/exynos9810-targeted-build
   workflow_dispatch:
     inputs:
       kernel_ref:
