@@ -14,7 +14,7 @@ on:
 
 # Bump this together with the workflow commit; it is what gets tested on push
 # events, where inputs.kernel_ref is empty.
-env:  # trigger marker 2
+env:  # trigger marker 3
   KERNEL_REF_DEFAULT: test/exynos9810-phase7-ufs-remote
 
 permissions:
