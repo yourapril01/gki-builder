@@ -9,13 +9,13 @@ on:
       kernel_ref:
         description: Kernel branch, tag, or commit to test
         required: true
-        default: test/exynos9810-phase6-tmu-remote
+        default: test/exynos9810-phase7-ufs-remote
         type: string
 
 # Bump this together with the workflow commit; it is what gets tested on push
 # events, where inputs.kernel_ref is empty.
 env:
-  KERNEL_REF_DEFAULT: test/exynos9810-phase6-tmu-remote
+  KERNEL_REF_DEFAULT: test/exynos9810-phase7-ufs-remote
 
 permissions:
   contents: read
@@ -67,7 +67,8 @@ jobs:
             --enable SPI_S3C64XX \
             --enable THERMAL \
             --enable THERMAL_OF \
-            --enable SAMSUNG_TMU
+            --enable SAMSUNG_TMU \
+            --enable SCSI_UFS_EXYNOS9810
           make O=out ARCH=arm64 LLVM=1 olddefconfig
 
       - name: Build targeted drivers and device trees
@@ -82,6 +83,7 @@ jobs:
             drivers/i2c/ \
             drivers/spi/ \
             drivers/thermal/ \
+            drivers/ufs/ \
             dtbs \
             2>&1 | tee ../targeted-build.log
           test -f out/drivers/clk/samsung/clk-exynos9810.o || {
@@ -94,6 +96,10 @@ jobs:
             echo "missing i2c-exynos5.o - HSI2C driver was not built"; exit 1; }
           test -f out/drivers/thermal/samsung/exynos_tmu.o || {
             echo "missing exynos_tmu.o - TMU driver was not built"; exit 1; }
+          test -f out/drivers/ufs/host/ufs-exynos9810.o || {
+            echo "missing ufs-exynos9810.o - UFS driver was not built"; exit 1; }
+          test -f out/drivers/ufs/host/ufs-cal-9810.o || {
+            echo "missing ufs-cal-9810.o - UFS calibration was not built"; exit 1; }
 
       - name: Validate crownlte device tree
         working-directory: kernel
@@ -103,6 +109,14 @@ jobs:
           test -f "$DTB" || { echo "missing $DTB - wrong kernel ref was built"; exit 1; }
           dt-validate -s Documentation/devicetree/bindings "$DTB" \
             2>&1 | tee ../dt-validate.log
+          # dt-validate exits 0 even when it reports errors, so fail on any
+          # diagnostic that names our board DTB.  The bindings loader also
+          # prints unrelated upstream noise (fsl,qman etc.); ignore that.
+          if grep -E 'exynos9810-crownlte\.dtb:' ../dt-validate.log; then
+            echo "dt-validate reported errors for the crownlte DTB"
+            exit 1
+          fi
+          echo "dt-validate: crownlte DTB clean"
 
       - name: Upload test logs and DTB
         if: always()
@@ -158,7 +172,8 @@ jobs:
             --enable SPI_S3C64XX \
             --enable THERMAL \
             --enable THERMAL_OF \
-            --enable SAMSUNG_TMU
+            --enable SAMSUNG_TMU \
+            --enable SCSI_UFS_EXYNOS9810
           make O=out ARCH=arm64 LLVM=1 olddefconfig
 
       - name: Build full kernel image and device trees
@@ -172,6 +187,8 @@ jobs:
             echo "missing arch/arm64/boot/Image - full kernel build failed"; exit 1; }
           test -f out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb || {
             echo "missing crownlte dtb"; exit 1; }
+          test -f out/drivers/ufs/host/ufs-exynos9810.o || {
+            echo "missing ufs-exynos9810.o - UFS driver was not built"; exit 1; }
 
       - name: Upload full build log and image
         if: always()
