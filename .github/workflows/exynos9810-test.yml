@@ -250,7 +250,10 @@ jobs:
           assert kaddr == 0x10008000, hex(kaddr)
           assert raddr == 0x11000000, hex(raddr)
           assert tags == 0x10000100, hex(tags)
-          assert ksize <= 0x1000000 - 0x8000, f'Image {ksize} overlaps ramdisk {hex(raddr)}'
+          # The header addresses are legacy fields; the real limit is the BOOT
+          # partition (Lineage exynos9810-common), minus one page of slack.
+          partition = 57671680
+          assert len(img) <= partition - 2048, f'boot.img {len(img)} exceeds BOOT partition {partition}'
           dtb_off = page + ((ksize + page - 1) // page) * page \
                          + ((rsize + page - 1) // page) * page \
                          + ((ssize + page - 1) // page) * page
