@@ -266,6 +266,15 @@ if [[ $TODO == "defconfig" ]]; then
   exit 0
 fi
 
+if [[ "$KVER" == "6.12" ]]; then
+  # INITRAMFS_SOURCE is resolved against the object tree, so point it at the
+  # checked-out initramfs and fetch the busybox it expects.
+  log "Preparing initramfs..."
+  bash "$KSRC/scripts/fetch-initramfs-busybox.sh"
+  "$KSRC/scripts/config" --file "$OUTDIR/.config" \
+    --set-str INITRAMFS_SOURCE "$KSRC/initramfs/crownlte"
+fi
+
 # Build the actual kernel
 log "Building kernel..."
 make "${MAKE_ARGS[@]}"
@@ -277,7 +286,23 @@ else
   $KMI_CHECK "$KSRC/android/abi_gki_aarch64.xml" "$MODULE_SYMVERS" || true
 fi
 
+if [[ "$KVER" == "6.12" ]]; then
+  # "all" only builds the kernel image, so build the device trees too.
+  log "Building device trees..."
+  make "${MAKE_ARGS[@]}" dtbs
+fi
+
 cd "$WORKDIR"
+
+if [[ "$KVER" == "6.12" ]]; then
+  # Pack a flashable Samsung boot image for the first-boot variant.
+  log "Packing boot.img..."
+  bash "$KSRC/scripts/make-bootimg.sh" "$OUTDIR" \
+    "$OUTDIR/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb" \
+    "$OUTDIR/bootimg"
+  mkdir -p "$WORKDIR/artifacts"
+  cp "$OUTDIR/bootimg/boot.img" "$WORKDIR/artifacts/"
+fi
 
 # Clone AnyKernel
 log "Cloning anykernel from $(simplify_gh_url "$ANYKERNEL_REPO")"

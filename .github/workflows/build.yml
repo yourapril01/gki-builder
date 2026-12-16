@@ -107,6 +107,7 @@ jobs:
           name: ${{ env.BASE_NAME }}-${{ github.run_number }}
           path: |
             artifacts/*.zip
+            artifacts/*.img
 
       - name: Upload Info.txt artifact
         uses: actions/upload-artifact@v4
