@@ -1,4 +1,4 @@
-name: Exynos9810 targeted test
+name: Exynos9810 crownlte port
 
 on:
   push:
@@ -9,22 +9,21 @@ on:
       kernel_ref:
         description: Kernel branch, tag, or commit to test
         required: true
-        default: test/exynos9810-m1a-recovery
+        default: test/crownlte-port
         type: string
 
 # Bump this together with the workflow commit; it is what gets tested on push
 # events, where inputs.kernel_ref is empty.
 env:
-  KERNEL_REF_DEFAULT: test/exynos9810-m1a-recovery
+  KERNEL_REF_DEFAULT: test/crownlte-port
   KERNEL_REPO: yourapril01/rendang_exynos2100_kernel
-  DEFCONFIG: exynos9810-crownlte_defconfig
 
 permissions:
   contents: read
 
 jobs:
-  targeted-test:
-    runs-on: ubuntu-latest
+  build:
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout builder
         uses: actions/checkout@v4
@@ -44,21 +43,20 @@ jobs:
           git log -1 --format='kernel commit: %H%nsubject: %s%ndate: %ci'
           git rev-parse --abbrev-ref HEAD || true
 
-      - name: Install build and schema dependencies
+      - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison flex libssl-dev libelf-dev \
-            device-tree-compiler python3-pip python3-venv clang lld llvm
-          python3 -m venv "$RUNNER_TEMP/dtschema-venv"
-          "$RUNNER_TEMP/dtschema-venv/bin/pip" install dtschema
-          echo "$RUNNER_TEMP/dtschema-venv/bin" >> "$GITHUB_PATH"
+            device-tree-compiler clang-18 lld-18 llvm-18 python3
 
       - name: Configure kernel
         working-directory: kernel
         run: |
           set -euo pipefail
-          make O=out ARCH=arm64 LLVM=1 "$DEFCONFIG"
-          make O=out ARCH=arm64 LLVM=1 olddefconfig
+          OUT="$GITHUB_WORKSPACE/build"
+          mkdir -p "$OUT"
+          cp arch/arm64/configs/crownlte-int14.config "$OUT/.config"
+          make O="$OUT" ARCH=arm64 LLVM=-18 olddefconfig
           missing=0
           for sym in ARCH_EXYNOS COMMON_CLK_SAMSUNG EXYNOS_ARM64_COMMON_CLK \
                      PINCTRL_EXYNOS_ARM64 \
@@ -66,443 +64,57 @@ jobs:
                      ARM_ARCH_TIMER BLK_DEV_INITRD DEVTMPFS DEVTMPFS_MOUNT \
                      TMPFS PROC_FS SYSFS BINFMT_ELF BINFMT_SCRIPT \
                      I2C_EXYNOS5 I2C_S3C2410 EXYNOS_USI SPI_S3C64XX \
-                     THERMAL_OF EXYNOS_THERMAL SCSI_UFSHCD_PLATFORM \
-                     SCSI_UFS_EXYNOS9810; do
-            if ! grep -qx "CONFIG_$sym=y" out/.config; then
+                     THERMAL_OF SCSI_UFSHCD_PLATFORM SCSI_UFS_EXYNOS9810 \
+                     SCSI_UFS_CROWNLTE_DIAGNOSTIC_RO EXYNOS9810_DIAGNOSTIC \
+                     EXYNOS9810_DIAGNOSTIC_RESTART; do
+            if ! grep -qx "CONFIG_$sym=y" "$OUT/.config"; then
               echo "::error::CONFIG_$sym is not =y after olddefconfig"
               missing=1
             fi
           done
           test "$missing" -eq 0
-
-      - name: Build targeted drivers and device trees
-        working-directory: kernel
-        run: |
-          set -o pipefail
-          make O=out ARCH=arm64 LLVM=1 -j"$(nproc)" \
-            drivers/clk/samsung/ \
-            drivers/clocksource/ \
-            drivers/soc/samsung/ \
-            drivers/tty/serial/ \
-            drivers/i2c/ \
-            drivers/spi/ \
-            drivers/thermal/ \
-            drivers/ufs/ \
-            dtbs \
-            2>&1 | tee ../targeted-build.log
-          test -f out/drivers/clk/samsung/clk-exynos9810.o || {
-            echo "missing clk-exynos9810.o - clock driver was not built"; exit 1; }
-          test -f out/drivers/clocksource/exynos_mct.o || {
-            echo "missing exynos_mct.o - MCT timer was not built"; exit 1; }
-          test -f out/drivers/soc/samsung/exynos-usi.o || {
-            echo "missing exynos-usi.o - USI driver was not built"; exit 1; }
-          test -f out/drivers/i2c/busses/i2c-exynos5.o || {
-            echo "missing i2c-exynos5.o - HSI2C driver was not built"; exit 1; }
-          test -f out/drivers/thermal/samsung/exynos_tmu.o || {
-            echo "missing exynos_tmu.o - TMU driver was not built"; exit 1; }
-          test -f out/drivers/ufs/host/ufs-exynos9810.o || {
-            echo "missing ufs-exynos9810.o - UFS driver was not built"; exit 1; }
-          test -f out/drivers/ufs/host/ufs-cal-9810.o || {
-            echo "missing ufs-cal-9810.o - UFS calibration was not built"; exit 1; }
-
-      - name: Validate crownlte device trees
-        working-directory: kernel
-        run: |
-          set -o pipefail
-          {
-            dt-validate --version || {
-              echo "dt-validate is not runnable"; exit 1; }
-            for dtb in out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb \
-                       out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb; do
-              test -f "$dtb" || { echo "missing $dtb - wrong kernel ref was built"; exit 1; }
-              # dt-validate exits non-zero on any diagnostic; the filters below
-              # decide which ones are acceptable.
-              dt-validate -s Documentation/devicetree/bindings "$dtb" || true
-            done
-          } 2>&1 | tee ../dt-validate.log
-
-          # The first-boot variant carries the bootloader's model_info-* ABI,
-          # which has no upstream binding.  Those five diagnostics prove that
-          # dt-validate actually walked the DT; anything else fails.
-          if grep -qE 'exynos9810-crownlte\.dtb:' ../dt-validate.log; then
-            echo "dt-validate reported errors for the crownlte DTB"
-            grep -E 'exynos9810-crownlte\.dtb:' ../dt-validate.log
-            exit 1
-          fi
-          for prop in chip platform subtype hw_rev hw_rev_end; do
-            grep -qE "firstboot\.dtb: / \(samsung,crownlte\): model_info-$prop: b'" \
-              ../dt-validate.log || {
-              echo "dt-validate did not report model_info-$prop for the first-boot DTB"
-              exit 1; }
-          done
-          unexpected=$(grep -E 'firstboot\.dtb:' ../dt-validate.log \
-            | grep -vE "^.*firstboot\.dtb: / \(samsung,crownlte\): model_info-(chip|platform|subtype|hw_rev|hw_rev_end): b'.*' is not of type " || true)
-          if [ -n "$unexpected" ]; then
-            echo "dt-validate reported errors for the first-boot DTB"
-            echo "$unexpected"
-            exit 1
-          fi
-          echo "dt-validate: crownlte DTBs clean"
-
-      - name: Upload test logs and DTBs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: exynos9810-test-${{ github.run_number }}
-          path: |
-            targeted-build.log
-            dt-validate.log
-            kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte.dtb
-            kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb
-          if-no-files-found: warn
-
-  first-boot-image:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout builder
-        uses: actions/checkout@v4
-
-      - name: Checkout kernel source
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.KERNEL_REPO }}
-          ref: ${{ inputs.kernel_ref || env.KERNEL_REF_DEFAULT }}
-          path: kernel
-          submodules: recursive
-          fetch-depth: 1
-
-      - name: Show tested kernel commit
-        working-directory: kernel
-        run: |
-          git log -1 --format='kernel commit: %H%nsubject: %s%ndate: %ci'
-          git rev-parse --abbrev-ref HEAD || true
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev libelf-dev \
-            device-tree-compiler clang lld llvm
-
-      - name: Install initramfs busybox
-        working-directory: kernel
-        run: bash scripts/fetch-initramfs-busybox.sh
-
-      - name: Configure kernel
-        working-directory: kernel
-        run: |
-          set -euo pipefail
-          make O=out ARCH=arm64 LLVM=1 "$DEFCONFIG"
-          # INITRAMFS_SOURCE is resolved against the object tree, so point it
-          # at the checked-out initramfs explicitly.
-          scripts/config --file out/.config \
-            --set-str INITRAMFS_SOURCE "$GITHUB_WORKSPACE/kernel/initramfs/crownlte"
-          make O=out ARCH=arm64 LLVM=1 olddefconfig
-          missing=0
-          for sym in ARCH_EXYNOS COMMON_CLK_SAMSUNG EXYNOS_ARM64_COMMON_CLK \
-                     PINCTRL_EXYNOS_ARM64 \
-                     SERIAL_SAMSUNG SERIAL_SAMSUNG_CONSOLE SERIAL_EARLYCON \
-                     ARM_ARCH_TIMER BLK_DEV_INITRD DEVTMPFS DEVTMPFS_MOUNT \
-                     TMPFS PROC_FS SYSFS BINFMT_ELF BINFMT_SCRIPT \
-                     SCSI_UFSHCD_PLATFORM SCSI_UFS_EXYNOS9810; do
-            if ! grep -qx "CONFIG_$sym=y" out/.config; then
-              echo "::error::CONFIG_$sym is not =y after olddefconfig"
-              missing=1
-            fi
-          done
-          test "$missing" -eq 0
-          grep -qx 'CONFIG_INITRAMFS_SOURCE="'"$GITHUB_WORKSPACE"'/kernel/initramfs/crownlte"' out/.config
 
       - name: Build kernel image and device trees
         working-directory: kernel
         run: |
           set -o pipefail
-          make O=out ARCH=arm64 LLVM=1 -j"$(nproc)" Image dtbs \
-            2>&1 | tee ../full-build.log
-          test -f out/arch/arm64/boot/Image || {
+          OUT="$GITHUB_WORKSPACE/build"
+          make O="$OUT" ARCH=arm64 LLVM=-18 -j"$(nproc)" Image dtbs \
+            2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          test -f "$OUT/arch/arm64/boot/Image" || {
             echo "missing arch/arm64/boot/Image - full kernel build failed"; exit 1; }
-          test -f out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb || {
-            echo "missing first-boot dtb"; exit 1; }
+          test -f "$OUT/arch/arm64/boot/dts/exynos/exynos9810-crownlte-diag.dtb" || {
+            echo "missing exynos9810-crownlte-diag.dtb"; exit 1; }
 
-      - name: Pack boot.img
+      - name: Build daily DTB
         working-directory: kernel
         run: |
           set -euo pipefail
-          python3 scripts/test_samsung_bootimg.py
-          bash scripts/make-bootimg.sh "$PWD/out" \
-            "$PWD/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb" \
-            "$PWD/out/bootimg" 2>&1 | tee ../pack.log
+          OUT="$GITHUB_WORKSPACE/build"
+          TMP="$GITHUB_WORKSPACE/daily-dtb"
+          mkdir -p "$TMP"
+          clang-18 -E -nostdinc -Iscripts/dtc/include-prefixes \
+            -Iarch/arm64/boot/dts/exynos -undef -D__DTS__ \
+            -x assembler-with-cpp \
+            -o "$TMP/daily.pre.dts" \
+            arch/arm64/boot/dts/exynos/exynos9810-crownlte-int14.dts
+          "$OUT/scripts/dtc/dtc" -o "$TMP/exynos9810-crownlte-int14.dtb" \
+            -b 0 -i arch/arm64/boot/dts/exynos \
+            -i scripts/dtc/include-prefixes \
+            -Wno-unique_unit_address -Wno-unit_address_vs_reg \
+            -Wno-avoid_unnecessary_addr_size -Wno-alias_paths \
+            -Wno-graph_child_address -Wno-simple_bus_reg \
+            -Wno-unit_address_format "$TMP/daily.pre.dts"
+          sha256sum "$TMP/exynos9810-crownlte-int14.dtb"
 
-      - name: Verify boot.img
-        working-directory: kernel
-        run: |
-          set -euo pipefail
-          python3 - 2>&1 <<'PY' | tee out/bootimg/header.txt
-          import re, struct
-          img = open('out/bootimg/boot.img', 'rb').read()
-          assert img[-16:] == b'SEANDROIDENFORCE', 'missing SEANDROIDENFORCE footer'
-          hdr = struct.unpack_from('<8s10I16s512s32s1024s', img)
-          assert hdr[0] == b'ANDROID!', 'bad boot header magic'
-          ksize, kaddr, rsize, raddr = hdr[1:5]
-          ssize, tags, page, dtsize = hdr[5], hdr[7], hdr[8], hdr[9]
-          cmdline = (hdr[12] + hdr[14]).split(b'\0')[0].decode()
-          assert page == 2048, f'page size {page}'
-          assert ksize > 0 and rsize > 0 and dtsize > 0, 'empty component'
-          assert kaddr == 0x10008000, hex(kaddr)
-          assert raddr == 0x11000000, hex(raddr)
-          assert tags == 0x10000100, hex(tags)
-          # The header addresses are legacy fields; the real limit is the BOOT
-          # partition (Lineage exynos9810-common), minus one page of slack.
-          partition = 57671680
-          assert len(img) <= partition - 2048, f'boot.img {len(img)} exceeds BOOT partition {partition}'
-          dtb_off = page + ((ksize + page - 1) // page) * page \
-                         + ((rsize + page - 1) // page) * page \
-                         + ((ssize + page - 1) // page) * page
-          assert img[dtb_off:dtb_off + 4] == b'DTBH', 'DTBH table not at computed offset'
-          kernel_off = page
-          assert img[kernel_off + 56:kernel_off + 60] == b'ARM\x64', 'kernel is not a raw Image'
-          script = open('scripts/make-bootimg.sh').read()
-          script_cmdline = re.search(r'^cmdline="([^"]*)"', script, re.M).group(1)
-          assert cmdline == script_cmdline, f'header cmdline differs: {cmdline!r}'
-          print('boot.img: header ok, cmdline matches make-bootimg.sh')
-          print('  kernel', ksize, hex(kaddr))
-          print('  ramdisk', rsize, hex(raddr))
-          print('  dtb', dtsize, 'at', dtb_off)
-          print('  cmdline', cmdline)
-          PY
-          # The DT bootargs and the header field must stay identical.
-          dtc -I dtb -O dts out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb \
-            -o out/bootimg/firstboot.dts
-          dt_bootargs=$(sed -n 's/.*bootargs = "\(.*\)";/\1/p' out/bootimg/firstboot.dts)
-          script_cmdline=$(sed -n 's/^cmdline="\(.*\)"$/\1/p' scripts/make-bootimg.sh)
-          test -n "$dt_bootargs" || { echo "the DT carries no bootargs"; exit 1; }
-          test "$dt_bootargs" = "$script_cmdline" || {
-            echo "DT bootargs and packer cmdline diverged:"; echo "  DT:     $dt_bootargs"
-            echo "  packer: $script_cmdline"; exit 1; }
-          echo "DT bootargs: $dt_bootargs"
-
-      - name: Upload boot image and logs
+      - name: Upload test logs, image and DTBs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: exynos9810-firstboot-${{ github.run_number }}
+          name: exynos9810-crownlte-port-${{ github.run_number }}
           path: |
-            full-build.log
-            pack.log
-            kernel/out/bootimg/boot.img
-            kernel/out/bootimg/Image.samsung
-            kernel/out/bootimg/dtbh.img
-            kernel/out/bootimg/dtbh.json
-            kernel/out/bootimg/firstboot.dts
-            kernel/out/bootimg/header.txt
-            kernel/out/arch/arm64/boot/Image
-            kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb
-          if-no-files-found: warn
-
-  recovery-shim-image:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout builder
-        uses: actions/checkout@v4
-
-      - name: Checkout kernel source
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.KERNEL_REPO }}
-          ref: ${{ inputs.kernel_ref || env.KERNEL_REF_DEFAULT }}
-          path: kernel
-          submodules: recursive
-          fetch-depth: 1
-
-      - name: Show tested kernel commit
-        working-directory: kernel
-        run: |
-          git log -1 --format='kernel commit: %H%nsubject: %s%ndate: %ci'
-          git rev-parse --abbrev-ref HEAD || true
-
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y bc bison flex libssl-dev libelf-dev \
-            device-tree-compiler clang lld llvm gcc-aarch64-linux-gnu
-
-      - name: Install initramfs busybox
-        working-directory: kernel
-        run: bash scripts/fetch-initramfs-busybox.sh
-
-      - name: Configure kernel
-        working-directory: kernel
-        run: |
-          set -euo pipefail
-          make O=out ARCH=arm64 LLVM=1 "$DEFCONFIG"
-          # INITRAMFS_SOURCE is resolved against the object tree, so point it
-          # at the checked-out initramfs explicitly.
-          scripts/config --file out/.config \
-            --set-str INITRAMFS_SOURCE "$GITHUB_WORKSPACE/kernel/initramfs/crownlte"
-          make O=out ARCH=arm64 LLVM=1 olddefconfig
-          missing=0
-          for sym in ARCH_EXYNOS COMMON_CLK_SAMSUNG EXYNOS_ARM64_COMMON_CLK \
-                     PINCTRL_EXYNOS_ARM64 \
-                     SERIAL_SAMSUNG SERIAL_SAMSUNG_CONSOLE SERIAL_EARLYCON \
-                     ARM_ARCH_TIMER BLK_DEV_INITRD DEVTMPFS DEVTMPFS_MOUNT \
-                     TMPFS PROC_FS SYSFS BINFMT_ELF BINFMT_SCRIPT \
-                     SCSI_UFSHCD_PLATFORM SCSI_UFS_EXYNOS9810; do
-            if ! grep -qx "CONFIG_$sym=y" out/.config; then
-              echo "::error::CONFIG_$sym is not =y after olddefconfig"
-              missing=1
-            fi
-          done
-          test "$missing" -eq 0
-          grep -qx 'CONFIG_INITRAMFS_SOURCE="'"$GITHUB_WORKSPACE"'/kernel/initramfs/crownlte"' out/.config
-
-      - name: Build kernel image and device trees
-        working-directory: kernel
-        run: |
-          set -o pipefail
-          make O=out ARCH=arm64 LLVM=1 -j"$(nproc)" Image dtbs \
-            2>&1 | tee ../full-build.log
-          test -f out/arch/arm64/boot/Image || {
-            echo "missing arch/arm64/boot/Image - full kernel build failed"; exit 1; }
-          test -f out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb || {
-            echo "missing first-boot dtb"; exit 1; }
-          test -f out/usr/initramfs_data.cpio || {
-            echo "missing out/usr/initramfs_data.cpio"; exit 1; }
-
-      - name: Build uniLoader shim
-        run: |
-          set -euo pipefail
-          git clone https://github.com/dotcomdomain/crownlte-boot-shim.git shim-src
-          git -C shim-src checkout --detach ef6ba04ffff6ae8d866ac0417f3cc6eb64d38891
-          test "$(git -C shim-src rev-parse HEAD)" = \
-            ef6ba04ffff6ae8d866ac0417f3cc6eb64d38891
-          cp kernel/out/arch/arm64/boot/Image shim-src/blob/Image
-          cp kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb \
-            shim-src/blob/dtb
-          cp kernel/out/usr/initramfs_data.cpio shim-src/blob/ramdisk
-          mkdir -p shim-out
-          git -C shim-src show \
-            369063717d68547cff57e6e9defc0dc7f428cf26:configs/crownlte-romram.config \
-            > shim-out/.config
-          echo "f2b33db7002e1ec28417ec5b9e12a839c61fac0b2e5d0391f7fe12b1cc9cd4e9  shim-out/.config" \
-            | sha256sum -c -
-          while IFS= read -r f; do mkdir -p "shim-out/$(dirname "$f")"; done \
-            < <(git -C shim-src ls-files)
-          make -C shim-src O="$PWD/shim-out" ARCH=aarch64 \
-            CROSS_COMPILE=aarch64-linux-gnu- CFLAGS_KERNEL=-Werror \
-            KERNEL_PATH="$PWD/shim-src/blob/Image" \
-            DT_PATH="$PWD/shim-src/blob/dtb" \
-            RAMDISK_PATH="$PWD/shim-src/blob/ramdisk" \
-            -j"$(nproc)" 2>&1 | tee shim-build.log
-          test -f shim-out/uniLoader || {
-            echo "missing shim-out/uniLoader - shim build failed"; exit 1; }
-          size=$(stat -c %s shim-out/uniLoader)
-          limit=$((0x92000000 - 0x87000000))
-          test "$size" -lt "$limit" || {
-            echo "uniLoader is $size bytes, reaching the $limit-byte load window"
-            exit 1; }
-          echo "uniLoader size: $size bytes (limit $limit)"
-
-      - name: Build DTBH and pack recovery.img
-        working-directory: kernel
-        run: |
-          set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/recovery-out"
-          python3 scripts/samsung_bootimg.py dtbh --pagesize 2048 \
-            -o "$GITHUB_WORKSPACE/recovery-out/dtbh.img" \
-            "$PWD/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb"
-          python3 scripts/pack-recovery.py \
-            "$GITHUB_WORKSPACE/shim-out/uniLoader" \
-            "$PWD/out/usr/initramfs_data.cpio" \
-            "$GITHUB_WORKSPACE/recovery-out/dtbh.img" \
-            "$GITHUB_WORKSPACE/recovery-out/recovery.img" \
-            2>&1 | tee "$GITHUB_WORKSPACE/pack-recovery.log"
-
-      - name: Verify recovery.img
-        run: |
-          set -euo pipefail
-          python3 - 2>&1 <<'PY' | tee recovery-out/header.txt
-          import hashlib
-          import struct
-
-          PAGE = 2048
-          RECOVERY_SIZE = 65 * 1024 * 1024
-          CMDLINE = (
-              b"earlycon=exynos4210,0x10440000 console=ttySAC0,115200n8 "
-              b"rdinit=/init ignore_loglevel keep_bootcon maxcpus=1 panic=10 bootmode=2"
-          )
-
-          def align(v):
-              return (v + PAGE - 1) // PAGE * PAGE
-
-          img = open('recovery-out/recovery.img', 'rb').read()
-          loader = open('shim-out/uniLoader', 'rb').read()
-          ramdisk = open('kernel/out/usr/initramfs_data.cpio', 'rb').read()
-          dtbh = open('recovery-out/dtbh.img', 'rb').read()
-          kernel = open('kernel/out/arch/arm64/boot/Image', 'rb').read()
-
-          (magic, ksize, kaddr, rsize, raddr, ssize, _saddr, tags, page,
-           dtsize, _osver, name, cmdline, hid) = struct.unpack_from(
-              '<8s10I16s512s32s', img)
-          assert magic == b'ANDROID!', magic
-          assert page == PAGE, f'page size {page}'
-          assert ksize == len(loader), f'kernel_size {ksize} != {len(loader)}'
-          assert rsize == len(ramdisk), f'ramdisk_size {rsize} != {len(ramdisk)}'
-          assert ssize == 0, f'second_size {ssize}'
-          assert dtsize == len(dtbh), f'dt_size {dtsize} != {len(dtbh)}'
-          assert kaddr == 0x10008000, hex(kaddr)
-          assert raddr == 0x11000000, hex(raddr)
-          assert tags == 0x10000100, hex(tags)
-          assert name == b'crownlte'.ljust(16, b'\0'), name
-          assert cmdline == CMDLINE.ljust(512, b'\0'), cmdline.rstrip(b'\0')
-
-          digest = hashlib.sha1()
-          for part in [loader, ramdisk, b'', dtbh]:
-              digest.update(part)
-              digest.update(struct.pack('<I', len(part)))
-          assert hid == digest.digest() + bytes(12), 'SHA1 id mismatch'
-
-          offs = {}
-          pos = PAGE
-          for label, length, exp in [
-                  ('kernel', ksize, loader),
-                  ('ramdisk', rsize, ramdisk),
-                  ('second', ssize, b''),
-                  ('dt', dtsize, dtbh)]:
-              assert img[pos:pos + length] == exp, f'{label} section differs'
-              offs[label] = pos
-              pos += align(length)
-          assert img[pos:pos + 16] == b'SEANDROIDENFORCE', 'missing footer'
-          assert not img[pos + 16:].strip(b'\0'), 'data after the footer'
-          assert len(img) <= RECOVERY_SIZE, f'{len(img)} > {RECOVERY_SIZE}'
-
-          assert kernel[56:60] == b'ARM\x64', 'Image is not a raw ARM64 image'
-          embedded = loader.find(kernel)
-          assert embedded >= 0, 'Image not found inside uniLoader'
-          assert loader[embedded + 56:embedded + 60] == b'ARM\x64', \
-              'embedded Image lacks the ARM64 magic at +56'
-
-          print('recovery.img: header ok, cmdline matches the packer')
-          print('  kernel', ksize, hex(kaddr), 'at', offs['kernel'],
-                'embedded at', embedded)
-          print('  ramdisk', rsize, hex(raddr), 'at', offs['ramdisk'])
-          print('  dt', dtsize, 'at', offs['dt'])
-          print('  footer at', pos, 'total', len(img))
-          print('  cmdline', cmdline.rstrip(b'\0').decode())
-          print('  sha256', hashlib.sha256(img).hexdigest())
-          PY
-
-      - name: Upload recovery image and logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: exynos9810-recovery-${{ github.run_number }}
-          path: |
-            recovery-out/recovery.img
-            recovery-out/dtbh.img
-            recovery-out/header.txt
-            shim-out/uniLoader
-            shim-build.log
-            pack-recovery.log
-            kernel/out/arch/arm64/boot/Image
-            kernel/out/arch/arm64/boot/dts/exynos/exynos9810-crownlte-firstboot.dtb
-            kernel/out/usr/initramfs_data.cpio
+            build.log
+            build/arch/arm64/boot/Image
+            build/arch/arm64/boot/dts/exynos/exynos9810-crownlte-diag.dtb
+            daily-dtb/exynos9810-crownlte-int14.dtb
           if-no-files-found: warn
