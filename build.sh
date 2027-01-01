@@ -52,9 +52,7 @@ GKI_RELEASES_REPO="https://github.com/yourapril01/RendangKernel_release"
 # backport, so a silent move of the default branch must not change the build.
 SUSFS_REPO="https://github.com/wxx9248/susfs4ksu"
 SUSFS_REF="kernel-4.9-v2"
-#CLANG_URL="https://github.com/linastorvaldz/idk/releases/download/clang-r547379/clang.tgz"
-#AOSP_CLANG_VERSION="clang-r596125"
-CLANG_URL="$(curl -s https://api.github.com/repos/Neutron-Toolchains/clang-build-catalogue/releases/latest | grep "browser_download_url.*\.tar\.zst" | cut -d '"' -f 4)"
+CLANG_URL="https://github.com/Neutron-Toolchains/clang-build-catalogue/releases/download/nightly-20240615/clang-r547379.tar.zst"
 CLANG_BRANCH="" # if it's a github repo
 AK3_ZIP_NAME="$KERNEL_NAME-REL-KVER-VARIANT-BUILD_DATE.zip"
 OUTDIR="$WORKDIR/out"
