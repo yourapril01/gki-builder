@@ -42,7 +42,7 @@ ANYKERNEL_BRANCH="master"
 
 #Target conf
 KERNEL_REPO="https://github.com/yourapril01/kernel_samsung_exynos9810-V2"
-KERNEL_BRANCH="Main"
+KERNEL_BRANCH="fix/a13-boot-deadlock"
 KERNEL_DEFCONFIG="exynos9810-crownlte_defconfig"
 
 GKI_RELEASES_REPO="https://github.com/yourapril01/RendangKernel_release"
