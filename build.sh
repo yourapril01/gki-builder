@@ -41,8 +41,8 @@ ANYKERNEL_REPO="https://github.com/linastorvaldz/AnyKernel3"
 ANYKERNEL_BRANCH="master"
 
 #Target conf
-KERNEL_REPO="https://github.com/ExyHyperBrick/android_kernel_samsung_exynos9810"
-KERNEL_BRANCH="lineage-24.0"
+KERNEL_REPO="https://github.com/yourapril01/kernel_samsung_exynos9810-V2"
+KERNEL_BRANCH="Main"
 KERNEL_DEFCONFIG="exynos9810-crownlte_defconfig"
 
 GKI_RELEASES_REPO="https://github.com/yourapril01/RendangKernel_release"
@@ -246,6 +246,7 @@ MAKE_ARGS=(
   ARCH=arm64
   CROSS_COMPILE=aarch64-linux-gnu-
   CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+  CROSS_COMPILE_ARM32=arm-linux-gnueabi-
   "-j$(nproc --all)"
   "O=$OUTDIR"
 )
