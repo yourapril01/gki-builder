@@ -9,8 +9,8 @@ jobs:
       matrix:
         variant:
           - { name: "VNL", VARIANT: "VNL", LAST_BUILD: "false" }
-          - { name: "KSU", VARIANT: "KSU", LAST_BUILD: "false" }
-          - { name: "KSU SuSFS", VARIANT: "KSUS", LAST_BUILD: "true" }
+          - { name: "BAKASU", VARIANT: "BAKASU", LAST_BUILD: "false" }
+          - { name: "BAKASU SuSFS", VARIANT: "BAKASU", LAST_BUILD: "true" }
 
     name: Build ${{ matrix.variant.name }} variant
     uses: ./.github/workflows/build.yml
