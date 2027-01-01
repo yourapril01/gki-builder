@@ -250,7 +250,7 @@ MAKE_ARGS=(
   "O=$OUTDIR"
 )
 
-KERNEL_IMAGE="$OUTDIR/arch/arm64/boot/Image"
+KERNEL_IMAGE="$OUTDIR/arch/arm64/boot/Image.gz-dtb"
 MODULE_SYMVERS="$OUTDIR/Module.symvers"
 
 text=$(
@@ -286,7 +286,7 @@ fi
 
 # Build the actual kernel
 log "Building kernel..."
-make "${MAKE_ARGS[@]}"
+make "${MAKE_ARGS[@]}" Image.gz-dtb
 
 # Clone AnyKernel
 log "Cloning anykernel from $(simplify_gh_url "$ANYKERNEL_REPO")"
