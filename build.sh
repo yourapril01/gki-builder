@@ -245,6 +245,7 @@ MAKE_ARGS=(
   CROSS_COMPILE=aarch64-linux-gnu-
   CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
   CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+  SEC_BUILD_CONF_USE_FINGERPRINT_TZ=false
   "-j$(nproc --all)"
   "O=$OUTDIR"
 )
