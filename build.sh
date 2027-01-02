@@ -41,8 +41,8 @@ ANYKERNEL_REPO="https://github.com/linastorvaldz/AnyKernel3"
 ANYKERNEL_BRANCH="master"
 
 #Target conf
-KERNEL_REPO="https://github.com/ExyHyperBrick/android_kernel_samsung_exynos9810"
-KERNEL_BRANCH="lineage-24.0"
+KERNEL_REPO="https://github.com/yourapril01/android_kernel_samsung_exynos9810"
+KERNEL_BRANCH="lama"
 KERNEL_DEFCONFIG="exynos9810-crownlte_defconfig"
 
 GKI_RELEASES_REPO="https://github.com/yourapril01/RendangKernel_release"
